@@ -243,14 +243,17 @@ describe("prisma-extension-kysely", () => {
   it("should provide independent kysely instances for concurrent transactions", async () => {
     const outerKysely = xprisma.$kysely;
     const instances: Kysely<DB>[] = [];
+    const clients: { $kysely: Kysely<DB> }[] = [];
 
     await Promise.all([
       xprisma.$transaction(async (tx) => {
+        clients[0] = tx;
         instances[0] = tx.$kysely;
         // Keep connection alive with a read
         await tx.$kysely.selectFrom("Model").selectAll().execute();
       }),
       xprisma.$transaction(async (tx) => {
+        clients[1] = tx;
         instances[1] = tx.$kysely;
         await tx.$kysely.selectFrom("Model").selectAll().execute();
       }),
@@ -260,6 +263,9 @@ describe("prisma-extension-kysely", () => {
     expect(instances[0]).not.toBe(outerKysely);
     expect(instances[1]).not.toBe(outerKysely);
     expect(instances[0]).not.toBe(instances[1]);
+    // A later transaction must not replace the instance of an earlier one
+    expect(clients[0].$kysely).toBe(instances[0]);
+    expect(clients[1].$kysely).toBe(instances[1]);
     // The outer instance must be unchanged after both transactions complete
     expect(xprisma.$kysely).toBe(outerKysely);
   });
