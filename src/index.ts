@@ -58,10 +58,15 @@ export default <Database>(extensionArgs: PrismaKyselyExtensionArgs<Database>) =>
             // The Kysely instance should call the transaction client, not the original client
             const driver = new PrismaDriver(tx);
             const kysely = extensionArgs.kysely(driver);
-            // Attach the Kysely instance to the transaction client so that it can be accessed in the transaction function
-            // biome-ignore lint/suspicious/noExplicitAny: @prisma/client/extension types $transaction overloads differently
-            (tx as any).$kysely = kysely;
-            return fn(tx);
+            // Setting $kysely on tx would write it to an object that all transactions share,
+            // so return this transaction's instance from a proxy instead
+            const txWithKysely = new Proxy(tx, {
+              get: (target, prop, receiver) =>
+                prop === "$kysely"
+                  ? kysely
+                  : Reflect.get(target, prop, receiver),
+            });
+            return fn(txWithKysely);
           }, options);
         } else {
           // Otherwise, just call the original $transaction method
